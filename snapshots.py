@@ -9,6 +9,7 @@ import gzip
 import json
 import os
 import requests
+from requests.adapters import HTTPAdapter, Retry
 
 from dotenv import load_dotenv
 load_dotenv()
@@ -17,6 +18,7 @@ IMDB = "https://datasets.imdbws.com"
 API = "https://api.themoviedb.org/3"
 
 tmdb = requests.Session()  # reuses one connection, so each call is quicker
+tmdb.mount("https://", HTTPAdapter(max_retries=Retry(total=5, backoff_factor=1, status_forcelist=[429, 500, 502, 503, 504])))
 tmdb.headers["Authorization"] = f"Bearer {os.getenv('TMDB_TOKEN')}"
 tmdb.get(f"{API}/configuration", timeout=30).raise_for_status()  # stops here if the token is wrong
 os.makedirs("data", exist_ok=True)
