@@ -1,5 +1,6 @@
 """Run snapshots.py once a day."""
 
+import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -19,7 +20,7 @@ REPO = Path(__file__).resolve().parents[1]
 def film_snapshots():
     BashOperator(
         task_id="take_snapshot",
-        bash_command="python3 snapshots.py",
+        bash_command=f"{sys.executable} snapshots.py",
         cwd=str(REPO),
         retries=2,
         retry_delay=timedelta(minutes=10),
