@@ -1,13 +1,16 @@
 """Save today's UK streaming availability from TMDB. Run it once a day.
 
-The first run also makes data/film_ids.csv: the TMDB ID of every non-adult
-UK film with at least 1,000 IMDb votes. Needs TMDB_TOKEN in .env.
+Files go in /dags/<username>/output/capstone. The first run also makes
+film_ids.csv: the TMDB ID of every non-adult UK film with at least 1,000
+IMDb votes. Needs TMDB_TOKEN in .env.
 """
 
 import datetime as dt
 import gzip
 import json
 import os
+from pathlib import Path
+
 import requests
 from requests.adapters import HTTPAdapter, Retry
 
@@ -21,7 +24,9 @@ tmdb = requests.Session()  # reuses one connection, so each call is quicker
 tmdb.mount("https://", HTTPAdapter(max_retries=Retry(total=5, backoff_factor=1, status_forcelist=[429, 500, 502, 503, 504])))
 tmdb.headers["Authorization"] = f"Bearer {os.getenv('TMDB_TOKEN')}"
 tmdb.get(f"{API}/configuration", timeout=30).raise_for_status()  # stops here if the token is wrong
-os.makedirs("data", exist_ok=True)
+# The Airflow worker can only write to /dags/<username>/output, not the repo folder
+DATA = Path(__file__).resolve().parent.parent / "output" / "capstone"
+DATA.mkdir(parents=True, exist_ok=True)
 
 
 def imdb_rows(name):
@@ -35,7 +40,7 @@ def imdb_rows(name):
 
 
 # First run only: find the films in scope, then look up each one's TMDB ID
-if not os.path.exists("data/film_ids.csv"):
+if not os.path.exists(DATA / "film_ids.csv"):
     voted = {row[0] for row in imdb_rows("title.ratings.tsv.gz") if int(row[2]) >= 1000}
     uk = {row[0] for row in imdb_rows("title.akas.tsv.gz") if row[3] == "GB" and row[0] in voted}
     films = [row[0] for row in imdb_rows("title.basics.tsv.gz")
@@ -48,13 +53,13 @@ if not os.path.exists("data/film_ids.csv"):
             continue
         if found.get("movie_results"):
             lines.append(f"{imdb_id},{found['movie_results'][0]['id']}\n")
-    with open("data/film_ids.csv", "w") as file:  # written last, so it only exists once complete
+    with open(DATA / "film_ids.csv", "w") as file:  # written last, so it only exists once complete
         file.writelines(lines)
 
 # Every run: save each film's UK (GB) offers, one JSON line per film.
 # One call at a time stays well under TMDB's limit of about 40 a second.
 today = dt.date.today().isoformat()
-with open("data/film_ids.csv") as file, gzip.open(f"data/availability_{today}.jsonl.gz", "wt") as out:
+with open(DATA / "film_ids.csv") as file, gzip.open(DATA / f"availability_{today}.jsonl.gz", "wt") as out:
     next(file)  # skip the header
     for line in file:
         imdb_id, tmdb_id = line.strip().split(",")
